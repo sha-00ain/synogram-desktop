@@ -1,0 +1,114 @@
+name: Synogram Windows
+on:
+  push:
+    branches:
+    - dev
+  workflow_dispatch: null
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 355
+    env:
+      PREPARE_PATH: Telegram/build/prepare/prepare.py
+    defaults:
+      run:
+        shell: cmd
+    steps:
+    - name: Clean up preinstalled software.
+      shell: pwsh
+      run: |
+        $before = (Get-PSDrive C).Free / 1GB
+        Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
+        wsl --shutdown 2> $null
+        Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL" -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R", "C:\Program Files (x86)\R", "C:\rtools*", "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", "C:\Program Files\Mozilla Firefox*", "C:\ProgramData\Package Cache" -Recurse -Force -ErrorAction SilentlyContinue
+        # The _Instances registry is how vswhere finds Visual Studio.
+        Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, C:\hostedtoolcache\windows\NuGet* -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+        exit 0
+    - name: Prepare directories.
+      run: |
+        mkdir %userprofile%\TBuild\Libraries
+        mklink /d %GITHUB_WORKSPACE%\TBuild %userprofile%\TBuild
+        echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
+        echo LibrariesPath=%GITHUB_WORKSPACE%\TBuild\Libraries\win64>>%GITHUB_ENV%
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+        path: ${{ env.TBUILD }}\src
+    - name: First set up.
+      shell: bash
+      run: |
+        DOCPATH=$TBUILD/src/docs/building-win.md
+        SDK="$(grep "SDK version" $DOCPATH | sed -r 's/.*\*\*(.*)\*\* SDK version.*/\1/')"
+        echo "SDK=$SDK" >> $GITHUB_ENV
+
+        sed -i '/CMAKE_${lang}_FLAGS_DEBUG_INIT/s/${_Zi}//' "$PROGRAMFILES"/CMake/share/cmake*/Modules/Platform/Windows-MSVC.cmake
+
+        echo "$(sha256sum $TBUILD/src/$PREPARE_PATH | awk '{ print $1 }')" >> CACHE_KEY.txt
+        echo "$SDK" >> CACHE_KEY.txt
+        echo "CACHE_KEY=$(sha256sum CACHE_KEY.txt | awk '{ print $1 }')" >> $GITHUB_ENV
+
+        echo "Configurate git for cherry-picks."
+        git config --global user.email "you@example.com"
+        git config --global user.name "Sample"
+    - name: Apply Synogram changes
+      shell: bash
+      run: cd "$TBUILD/src" && python synogram/brand.py
+    - uses: Eden-CI/msvc-dev-cmd@master
+      name: Native Tools Command Prompt.
+      with:
+        arch: x64
+        sdk: ${{ env.SDK }}
+        toolset: '14.44'
+    - name: NuGet sources.
+      run: |
+        nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+        nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
+    - uses: actions/cache/restore@v6
+      with:
+        path: |
+          ${{ env.TBUILD }}\ThirdParty
+          ${{ env.TBUILD }}\Libraries
+        key: ${{ runner.os }}-syno-libs-${{ github.run_id }}
+        restore-keys: ${{ runner.os }}-syno-libs-
+    - name: Libraries (slow on first run)
+      timeout-minutes: 300
+      run: |
+        set CARGO_INCREMENTAL=0
+        %TBUILD%\src\Telegram\build\prepare\win.bat silent
+    - uses: actions/cache/save@v6
+      if: always()
+      with:
+        path: |
+          ${{ env.TBUILD }}\ThirdParty
+          ${{ env.TBUILD }}\Libraries
+        key: ${{ runner.os }}-syno-libs-${{ github.run_id }}
+    - name: Free up some disk space.
+      shell: bash
+      run: bash "$TBUILD/src/Telegram/build/libraries_prune.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
+    - name: Build Synogram
+      env:
+        TG_API_ID: ${{ secrets.TG_API_ID }}
+        TG_API_HASH: ${{ secrets.TG_API_HASH }}
+      run: |
+        cd %TBUILD%\src\Telegram
+        call configure.bat x64 -D TDESKTOP_API_ID=%TG_API_ID% -D TDESKTOP_API_HASH=%TG_API_HASH% -D CMAKE_CONFIGURATION_TYPES=Release -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+        if errorlevel 1 exit /b 1
+        cmake --build ..\out --config Release --parallel
+    - name: Package
+      shell: bash
+      run: |
+        mkdir -p normal portable/TelegramForcePortable
+        cp "$TBUILD/src/out/Release/Telegram.exe" normal/Synogram.exe
+        cp normal/Synogram.exe portable/
+        echo "Keep this folder: it makes Synogram portable." > portable/TelegramForcePortable/README.txt
+    - uses: actions/upload-artifact@v7
+      with:
+        name: synogram-windows-x64
+        path: normal
+    - uses: actions/upload-artifact@v7
+      with:
+        name: synogram-windows-x64-portable
+        path: portable
