@@ -10,6 +10,7 @@ jobs:
     timeout-minutes: 355
     env:
       PREPARE_PATH: Telegram/build/prepare/prepare.py
+      SKIP_DUMPSYMS: '1'
     defaults:
       run:
         shell: cmd
