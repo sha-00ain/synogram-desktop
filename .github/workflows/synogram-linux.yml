@@ -1,8 +1,5 @@
 name: Synogram Linux
 on:
-  push:
-    branches:
-    - dev
   workflow_dispatch: null
 jobs:
   build:
