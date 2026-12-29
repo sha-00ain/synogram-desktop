@@ -169,7 +169,7 @@ jobs:
         path: ${{ runner.temp }}
     - name: Unpack libraries
       run: |
-        tar -xf "%RUNNER_TEMP%\libs.tar" -C "%TBUILD%"
+        tar -xf "%RUNNER_TEMP%\libs.tar" -C "%USERPROFILE%\TBuild"
         if errorlevel 1 exit /b 1
         del "%RUNNER_TEMP%\libs.tar"
     - name: Libraries (slow on first run)
