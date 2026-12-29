@@ -79,6 +79,10 @@ jobs:
       run: |
         set CARGO_INCREMENTAL=0
         %TBUILD%\src\Telegram\build\prepare\win.bat silent
+    - name: Free up some disk space.
+      shell: bash
+      run: bash "$TBUILD/src/Telegram/build/libraries_prune.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
+      if: always()
     - uses: actions/cache/save@v6
       if: always()
       with:
@@ -86,6 +90,16 @@ jobs:
           ${{ env.TBUILD }}\ThirdParty
           ${{ env.TBUILD }}\Libraries
         key: ${{ runner.os }}-syno-libs-${{ github.run_id }}
+    - name: Pack libraries
+      run: |
+        tar -cf "%RUNNER_TEMP%\libs.tar" -C "%TBUILD%" ThirdParty Libraries
+    - uses: actions/upload-artifact@v7
+      with:
+        name: build-libs
+        path: ${{ runner.temp }}\libs.tar
+        retention-days: 1
+        compression-level: 1
+        if-no-files-found: error
   app:
     needs: libraries
     runs-on: windows-latest
@@ -149,22 +163,20 @@ jobs:
       run: |
         nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
         nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
-    - uses: actions/cache/restore@v6
+    - uses: actions/download-artifact@v8
       with:
-        path: |
-          ${{ env.TBUILD }}\ThirdParty
-          ${{ env.TBUILD }}\Libraries
-        key: ${{ runner.os }}-syno-libs-${{ github.run_id }}
-        restore-keys: ${{ runner.os }}-syno-libs-
-        fail-on-cache-miss: true
+        name: build-libs
+        path: ${{ runner.temp }}
+    - name: Unpack libraries
+      run: |
+        tar -xf "%RUNNER_TEMP%\libs.tar" -C "%TBUILD%"
+        if errorlevel 1 exit /b 1
+        del "%RUNNER_TEMP%\libs.tar"
     - name: Libraries (slow on first run)
       timeout-minutes: 300
       run: |
         set CARGO_INCREMENTAL=0
         %TBUILD%\src\Telegram\build\prepare\win.bat silent
-    - name: Free up some disk space.
-      shell: bash
-      run: bash "$TBUILD/src/Telegram/build/libraries_prune.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
     - name: Bigger page file
       uses: al-cheb/configure-pagefile-action@9b6da52fb72a3c6147c1aad2df22d8d905681adc
       with:
