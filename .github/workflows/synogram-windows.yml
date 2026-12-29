@@ -92,7 +92,7 @@ jobs:
         key: ${{ runner.os }}-syno-libs-${{ github.run_id }}
     - name: Pack libraries
       run: |
-        tar -cf "%RUNNER_TEMP%\libs.tar" -C "%TBUILD%" ThirdParty Libraries
+        tar --exclude=ThirdParty/msys64/etc/mtab --exclude=ThirdParty/msys64/dev --exclude=ThirdParty/msys64/proc -cf "%RUNNER_TEMP%\libs.tar" -C "%TBUILD%" ThirdParty Libraries
     - uses: actions/upload-artifact@v7
       with:
         name: build-libs
