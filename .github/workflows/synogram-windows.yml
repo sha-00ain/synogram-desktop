@@ -91,8 +91,15 @@ jobs:
           ${{ env.TBUILD }}\Libraries
         key: ${{ runner.os }}-syno-libs-${{ github.run_id }}
     - name: Pack libraries
+      shell: bash
       run: |
-        tar --exclude=ThirdParty/msys64/etc/mtab --exclude=ThirdParty/msys64/dev --exclude=ThirdParty/msys64/proc -cf "%RUNNER_TEMP%\libs.tar" -C "%TBUILD%" ThirdParty Libraries
+        rm -f "$TBUILD/ThirdParty/msys64/etc/mtab" || true
+        if ! /c/Windows/System32/tar.exe --exclude=ThirdParty/msys64/etc/mtab -cf "$RUNNER_TEMP/libs.tar" -C "$TBUILD" ThirdParty Libraries 2> tar.log; then
+          cat tar.log
+          # Only the unreadable msys mtab link may be skipped. Anything else stops the build.
+          if grep -v -e 'etc/mtab' -e 'Error exit delayed' tar.log | grep -q .; then exit 1; fi
+        fi
+        ls -l "$RUNNER_TEMP/libs.tar"
     - uses: actions/upload-artifact@v7
       with:
         name: build-libs
