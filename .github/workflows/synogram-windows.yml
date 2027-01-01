@@ -187,8 +187,8 @@ jobs:
     - name: Bigger page file
       uses: al-cheb/configure-pagefile-action@9b6da52fb72a3c6147c1aad2df22d8d905681adc
       with:
-        minimum-size: 16GB
-        maximum-size: 32GB
+        minimum-size: 32GB
+        maximum-size: 40GB
         disk-root: 'C:'
     - name: Build Synogram
       env:
@@ -199,6 +199,7 @@ jobs:
         call configure.bat x64 -D TDESKTOP_API_ID=%TG_API_ID% -D TDESKTOP_API_HASH=%TG_API_HASH% -D CMAKE_CONFIGURATION_TYPES=Release -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
         if errorlevel 1 exit /b 1
         cmake --build ..\out --config Release --parallel 1 -- /p:CL_MPCount=3
+        if errorlevel 1 cmake --build ..\out --config Release --parallel 1 -- /p:CL_MPCount=1
     - name: Package
       shell: bash
       run: |
